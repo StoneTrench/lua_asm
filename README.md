@@ -1,40 +1,60 @@
-
 # Instructions
 
 Here's the [source](./lua/vm.lua), and here's an [example](./lua/example.lua). The rest is a semi-related parser written in go.
 
-- `SET <to reg> <value raw>`
-- `MOV <to reg> <from reg>`
+## Registers
+| Opcode | Arguments   | Description     |
+|:-------|:------------|:----------------|
+| `SET`  | `reg` `val` | set reg to val  |
+| `MOV`  | `to` `from` | copy from to to |
 
-- `SSET <base_offset raw> <value raw>`
-- `SMOV <base_offset raw> <from reg>`
-- `SLOD <to reg> <base_offset raw>`
-- `PUSH <from reg>`
-- `POP <to reg>`
+## Stack
+| Opcode | Arguments   | Description                    |
+|:-------|:------------|:-------------------------------|
+| `PUSH` | `reg`       | push reg onto stack            |
+| `POP`  | `reg`       | pop top of stack into reg      |
+| `SSET` | `off` `val` | set stack[rbp + off] to val    |
+| `SMOV` | `off` `reg` | set stack[rbp + off] to reg    |
+| `SLOD` | `reg` `off` | load stack[rbp + off] into reg |
 
-- `GOTO <pos raw>`
-- `GOTO_IF <cond reg> <pos raw>`
-- `GOTO_NIF <cond reg> <pos raw>`
-- `JUMP <d raw>`
-- `JUMP_IF <cond reg> <d raw>`
-- `JUMP_NIF <cond reg> <d raw>`
+## Control Flow
+| Opcode     | Arguments    | Description                |
+|:-----------|:-------------|:---------------------------|
+| `JUMP`     | `off`        | jump relative by off       |
+| `JUMP_IF`  | `cond` `off` | jump relative if cond is 1 |
+| `JUMP_NIF` | `cond` `off` | jump relative if cond is 0 |
+| `GOTO`     | `pos`        | jump to pos                |
+| `GOTO_IF`  | `cond` `pos` | jump to pos if cond is 1   |
+| `GOTO_NIF` | `cond` `pos` | jump to pos if cond is 0   |
 
-- `HALT`
-- `YIELD <from reg>`
 
-- `CALL <pos raw>`
-- `RET`
+## Functions
+| Opcode | Arguments | Description          |
+|:-------|:----------|:---------------------|
+| `CALL` | `pos`     | call function at pos |
+| `HALT` |           | stop everything      |
+| `RET`  |           | return from function |
 
-- `ADD <left_save reg> <right reg>`
-- `SUB <left_save reg> <right reg>`
-- `MUL <left_save reg> <right reg>`
-- `DIV <left_save reg> <right reg>`
+## Math
+| Opcode | Arguments | Description       |
+|:-------|:----------|:------------------|
+| `ADD`  | `a` `b`   | add b to a        |
+| `SUB`  | `a` `b`   | subtract b from a |
+| `MUL`  | `a` `b`   | multiply a by b   |
+| `DIV`  | `a` `b`   | divide a by b     |
 
-- `EQU <left_save reg> <right reg>`
-- `NEQ <left_save reg> <right reg>`
-- `LES <left_save reg> <right reg>`
-- `GRT <left_save reg> <right reg>`
-- `LTE <left_save reg> <right reg>`
-- `GTE <left_save reg> <right reg>`
+## Logic
+| Opcode | Arguments | Description                 |
+|:-------|:----------|:----------------------------|
+| `EQU`  | `a` `b`   | set a to 1 if a == b else 0 |
+| `NEQ`  | `a` `b`   | set a to 1 if a != b else 0 |
+| `LES`  | `a` `b`   | set a to 1 if a < b else 0  |
+| `GRT`  | `a` `b`   | set a to 1 if a > b else 0  |
+| `LTE`  | `a` `b`   | set a to 1 if a <= b else 0 |
+| `GTE`  | `a` `b`   | set a to 1 if a >= b else 0 |
 
-- `LUA <fn_index raw> <arg_count raw>` Pops `arg_count` elements from the stack, and calls `fn_index` function with them, storing the result into the stack.
+## Special
+| Opcode  | Arguments     | Description                                        |
+|:--------|:--------------|:---------------------------------------------------|
+| `LUA`   | `idx` `count` | pop count items, run Lua function idx, push result |
+| `YIELD` | `reg`         | pass reg value to Lua                              |
