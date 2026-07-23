@@ -1,6 +1,3 @@
-local native_unpack = table.unpack
-local native_yield = coroutine.yield
-
 ---@class vmlua
 local lib = {}
 
@@ -11,11 +8,12 @@ local lib = {}
 
 ---@enum vmlua.REG
 lib.eREG = {
-	rpc = 1,
-	rsp = 2,
-	rbp = 3,
-	eax = 4,
+	rpc = 0,
+	rsp = 1,
+	rbp = 2,
+	eax = 3,
 
+	rg0 = 4,
 	rg1 = 5,
 	rg2 = 6,
 	rg3 = 7,
@@ -23,9 +21,11 @@ lib.eREG = {
 	rg5 = 9,
 	rg6 = 10,
 	rg7 = 11,
-	rg8 = 12,
 
-	__MAX = 12,
+	rg8 = 12,
+	rg9 = 13,
+	rg10 = 14,
+	rg11 = 15,
 }
 ---@enum vmlua.INSTR
 lib.eI = {
@@ -83,6 +83,9 @@ end
 function lib.run_process(prc, fn)
 	local _regs, _stack, _instr_list, _rpc, _i = prc.registers, prc.stack, prc.instr, nil, nil;
 	local dest, offst, value, from, pos, cond, val, line, left, right;
+
+	local native_unpack = table.unpack
+	local native_yield = coroutine.yield
 
 	while true do
 		_rpc = _regs[1]
@@ -217,6 +220,9 @@ function lib.run_concurrent_process(prcs, schedule, fn)
 
 	local dest, offst, value, from, pos, cond, val, line, left, right;
 	local _proc_index, _steps, _halt_counter, _proc_count, _prc = 0, 0, 0, #prcs, nil
+	
+	local native_unpack = table.unpack
+	local native_yield = coroutine.yield
 
 	while _halt_counter < _proc_count do
 		_proc_index = _proc_index + 1

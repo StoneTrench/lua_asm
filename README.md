@@ -53,6 +53,15 @@ Here's the [source](./lua/vm.lua), and here's an [example](./lua/example.lua). T
 | `LTE`  | `a` `b`   | set a to 1 if a <= b else 0 |
 | `GTE`  | `a` `b`   | set a to 1 if a >= b else 0 |
 
+## Binary
+| Opcode | Arguments | Description    |
+|:-------|:----------|:---------------|
+| `NOT`  | `reg`     | reg = not(reg) |
+| `AND`  | `a` `b`   | a = a & b      |
+| `OR`   | `a` `b`   | a = a \| b     |
+| `XOR`  | `a` `b`   | a = a ^ b      |
+
+
 ## Special
 | Opcode  | Arguments     | Description                                        |
 |:--------|:--------------|:---------------------------------------------------|

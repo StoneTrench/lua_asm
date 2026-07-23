@@ -53,9 +53,9 @@ local program = {
 		"ADD", "(eax)", "(rg2)",
 
 		-- print(eax, rsp)
-		"PUSH", "(rsp)",
-		"PUSH", "(eax)",
-		"LUA", 1, 2, -- LUA(function_index, number_of_arguments)
+		-- "PUSH", "(rsp)",
+		-- "PUSH", "(eax)",
+		-- "LUA", 1, 2, -- LUA(function_index, number_of_arguments)
 
 		"RET"
 }

@@ -5,52 +5,53 @@ import (
 	"os"
 	"strings"
 
+	"github.com/StoneTrench/lua_asm/lua_parser"
 	lib "github.com/StoneTrench/lua_asm/parser"
-)
-
-const (
-	KIND_NOP int = iota
-	KIND_IDENT
-	KIND_OP
-	KIND_SYM
-	KIND_LUA
+	"github.com/davecgh/go-spew/spew"
 )
 
 const REG_RPC = "_regs[1]"
 const REG_RSP = "_regs[2]"
 const REG_RBP = "_regs[3]"
 
-func main() {
-	data, err := os.ReadFile("./vm_parts.lua")
+type TokenKind = lua_parser.TokenKind
 
+func main() {
+	data, err := os.ReadFile("./lua/vm.lua")
 	if err != nil {
 		panic(err)
 	}
 
-	info := lib.LexerOptions{
-		Kinds: []string{
-			`([\s]+)|(--[^\r\n]*)`,
-			`([_a-zA-Z0-9]+)|(\.\.\.)|(".-")`,
-			`[=+\-\/*]+`,
-			`[()\[\],.:]`,
-			`(?P<k4>lua\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})`,
-		},
-		Skip: []bool{
-			true,
-			false,
-			false,
-			false,
-			false,
-		},
+	file, err := os.Create("ast_dump.tree")
+	if err != nil {
+		panic(err)
 	}
 
-	tokens := lib.Lexer(string(data), &info)
-	// for _, v := range tokens {
-	// 	fmt.Printf("%d: %s\n", v.Kind, v.Body)
-	// }
+	tokens, err := lua_parser.LuaLexer(string(data))
+	if err != nil {
+		panic(err)
+	}
+	for _, v := range tokens {
+		fmt.Fprintf(file, "%s: % 10s : %s\n", v.Span.String(), v.Kind.String(), v.Body)
+	}
 
-	p := lib.Parser{
-		Pos:    0,
+	err = file.Sync()
+	if err != nil {
+		panic(err)
+	}
+
+	a, err := lua_parser.LuaBuildAST(tokens)
+	if err != nil {
+		panic(err)
+	}
+
+	spew.Fdump(file, a)
+	file.Close()
+
+	return
+
+	p := lib.ParserState[TokenKind]{
+		Index:  0,
 		Tokens: tokens,
 	}
 
@@ -241,14 +242,14 @@ type AST_Expr_Ident struct {
 	Name string
 }
 
-func parse_parts(p *lib.Parser) []AST_Instr {
+func parse_parts(p *lib.ParserState[TokenKind]) []AST_Instr {
 	res := []AST_Instr{}
 
 	for {
 		if !parse_local(p) {
 			res = append(res, parse_instr(p))
 		}
-		if _, err := p.Peek(); err != nil {
+		if _, err := p.Peek(0); err != nil {
 			break
 		}
 	}
@@ -256,22 +257,22 @@ func parse_parts(p *lib.Parser) []AST_Instr {
 	return res
 }
 
-func parse_local(p *lib.Parser) bool {
+func parse_local(p *lib.ParserState[TokenKind]) bool {
 	if _, err := p.ConsumeBody("local"); err == nil {
 		if _, err := p.ConsumeBody("function"); err == nil {
-			p.AssertKind(KIND_IDENT)
-			p.AssertBody("(")
+			p.PanicKind(lua_parser.NAME)
+			p.PanicBody("(")
 			parse_def_args(p)
-			p.AssertBody(")")
+			p.PanicBody(")")
 			p.ConsumeBody("return")
 			// if _, err := p.ConsumeBody("return"); err == nil {
 
 			// }
-			p.AssertBody("end")
+			p.PanicBody("end")
 		} else {
-			p.AssertKind(KIND_IDENT)
-			p.AssertBody("=")
-			p.AssertKind(KIND_IDENT)
+			p.PanicKind(lua_parser.NAME)
+			p.PanicBody("=")
+			p.PanicKind(lua_parser.NAME)
 		}
 
 		return true
@@ -279,26 +280,26 @@ func parse_local(p *lib.Parser) bool {
 	return false
 }
 
-func parse_instr(p *lib.Parser) AST_Instr {
+func parse_instr(p *lib.ParserState[TokenKind]) AST_Instr {
 	res := AST_Instr{}
 
-	p.AssertBody("function")
-	res.Name = p.AssertKind(KIND_IDENT).Body
-	p.AssertBody("(")
+	p.PanicBody("function")
+	res.Name = p.PanicKind(lua_parser.NAME).Body
+	p.PanicBody("(")
 	res.Args = parse_def_args(p)
-	p.AssertBody(")")
+	p.PanicBody(")")
 	res.Body = parse_body(p)
-	p.AssertBody("end")
+	p.PanicBody("end")
 	return res
 }
 
-func parse_body(p *lib.Parser) []AST_Expr {
+func parse_body(p *lib.ParserState[TokenKind]) []AST_Expr {
 	res := []AST_Expr{}
 
 	for {
 		res = append(res, parse_expr(p))
 
-		if _, err := p.CheckBody("end"); err == nil {
+		if _, err := p.CheckBody("end", 0); err == nil {
 			break
 		}
 	}
@@ -306,16 +307,16 @@ func parse_body(p *lib.Parser) []AST_Expr {
 	return res
 }
 
-func parse_expr(p *lib.Parser) AST_Expr {
+func parse_expr(p *lib.ParserState[TokenKind]) AST_Expr {
 	res := AST_Expr{}
 
-	if t, err := p.ConsumeKind(KIND_IDENT); err == nil {
+	if t, err := p.ConsumeKind(lua_parser.NAME); err == nil {
 		name := t.Body
 		if name == "if" {
 			cond := parse_expr(p)
-			p.AssertBody("then")
+			p.PanicBody("then")
 			body := parse_body(p)
-			p.AssertBody("end")
+			p.PanicBody("end")
 
 			res.IfStmt = &AST_Expr_If{
 				Cond: cond,
@@ -323,7 +324,7 @@ func parse_expr(p *lib.Parser) AST_Expr {
 			}
 		} else if _, err := p.ConsumeBody("("); err == nil {
 			args := parse_args(p)
-			p.AssertBody(")")
+			p.PanicBody(")")
 
 			res.Call = &AST_Expr_Call{
 				Assign: "",
@@ -331,10 +332,10 @@ func parse_expr(p *lib.Parser) AST_Expr {
 				Args:   args,
 			}
 		} else if _, err := p.ConsumeBody("="); err == nil {
-			call := p.AssertKind(KIND_IDENT).Body
-			p.AssertBody("(")
+			call := p.PanicKind(lua_parser.NAME).Body
+			p.PanicBody("(")
 			args := parse_args(p)
-			p.AssertBody(")")
+			p.PanicBody(")")
 
 			res.Call = &AST_Expr_Call{
 				Assign: name,
@@ -344,7 +345,7 @@ func parse_expr(p *lib.Parser) AST_Expr {
 		} else {
 			res.Ident = &AST_Expr_Ident{Name: name}
 		}
-	} else if t, err := p.ConsumeKind(KIND_LUA); err == nil {
+	} else if t, err := p.ConsumeKind(lua_parser.NAME); err == nil {
 		print(t.Body)
 	} else {
 		panic(err)
@@ -353,13 +354,13 @@ func parse_expr(p *lib.Parser) AST_Expr {
 	return res
 }
 
-func parse_def_args(p *lib.Parser) []string {
+func parse_def_args(p *lib.ParserState[TokenKind]) []string {
 	res := []string{}
 	for {
-		if _, err := p.CheckBody(")"); err == nil {
+		if _, err := p.CheckBody(")", 0); err == nil {
 			break
 		}
-		res = append(res, p.AssertKind(KIND_IDENT).Body)
+		res = append(res, p.PanicKind(lua_parser.NAME).Body)
 		if _, err := p.ConsumeBody(","); err != nil {
 			break
 		}
@@ -367,10 +368,10 @@ func parse_def_args(p *lib.Parser) []string {
 	return res
 }
 
-func parse_args(p *lib.Parser) []AST_Expr {
+func parse_args(p *lib.ParserState[TokenKind]) []AST_Expr {
 	res := []AST_Expr{}
 	for {
-		if _, err := p.CheckBody(")"); err == nil {
+		if _, err := p.CheckBody(")", 0); err == nil {
 			break
 		}
 		res = append(res, parse_expr(p))
