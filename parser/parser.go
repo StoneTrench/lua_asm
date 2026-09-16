@@ -10,6 +10,10 @@ type ParserState[T ITokenKind] struct {
 	Tokens []Token[T]
 }
 
+func (p *ParserState[T]) HasTokens() bool {
+	return p.Index < len(p.Tokens)
+}
+
 func (p *ParserState[T]) GetErrorToken(message string, token Token[T]) error {
 	return fmt.Errorf(
 		"%s, got (%s '%s') at %s\n\nStack trace:\n%s",

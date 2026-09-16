@@ -3,16 +3,16 @@ package parser
 import "fmt"
 
 type Span struct {
-	lstart, lstop int
-	ostart, ostop int
+	LineStart, LineEnd   int
+	OffstStart, OffstEnd int
 }
 
 func (s Span) Envelop(other Span) Span {
 	return Span{
-		ostart: min(s.ostart, other.ostart),
-		ostop:  max(s.ostop, other.ostop),
-		lstart: min(s.lstart, other.lstart),
-		lstop:  max(s.lstop, other.lstop),
+		OffstStart: min(s.OffstStart, other.OffstStart),
+		OffstEnd:   max(s.OffstEnd, other.OffstEnd),
+		LineStart:  min(s.LineStart, other.LineStart),
+		LineEnd:    max(s.LineEnd, other.LineEnd),
 	}
 }
 
@@ -34,5 +34,13 @@ func CombineSpans[T interface{ GetSpan() Span }](nodes []T) Span {
 }
 
 func (s Span) String() string {
-	return fmt.Sprintf("line %d, offst %d", s.lstart, s.ostart)
+	return fmt.Sprintf("line %d, offst %d", s.LineStart, s.OffstStart)
+}
+
+func (s Span) SourceString(source string) string {
+	return source[s.OffstStart:s.OffstEnd]
+}
+
+func (s Span) Length() int {
+	return s.OffstEnd - s.OffstStart
 }

@@ -1,11 +1,7 @@
 package lua_parser
 
 import (
-	"sort"
-	"strings"
-
 	p "github.com/StoneTrench/lua_asm/parser"
-	"github.com/dlclark/regexp2"
 )
 
 type TokenKind int
@@ -30,6 +26,9 @@ const (
 	INTEGER
 
 	BOOLEAN
+
+	COMMENT
+	COMMENT_LONG
 )
 
 func (t TokenKind) Equals(other any) bool {
@@ -75,20 +74,13 @@ func (t TokenKind) String() string {
 
 	case BOOLEAN:
 		return "BOOLEAN"
+
+	case COMMENT:
+		return "COMMENT"
+	case COMMENT_LONG:
+		return "COMMENT_LONG"
 	}
 	return "UNKNOWN"
-}
-
-func regexFromWords(items []string) string {
-	sort.Slice(items, func(a, b int) bool { return len(items[a]) > len(items[b]) })
-	return `\b(` + strings.Join(items, `|`) + `)\b`
-}
-func regexFromSymbols(items []string) string {
-	sort.Slice(items, func(a, b int) bool { return len(items[a]) > len(items[b]) })
-	for i, v := range items {
-		items[i] = regexp2.Escape(v)
-	}
-	return `(` + strings.Join(items, `)|(`) + `)`
 }
 
 var arr_RESERVED = []string{
@@ -139,14 +131,15 @@ var arr_SYMBOL = []string{
 
 var regex_STRING_DOUBLE = `"([^"\\]|\\(?:[abfnrtv\\"']|\r?\n|\z\s*|x[0-9a-fA-F]{2}|[0-9]{1,3}|u\{[0-9a-fA-F]+\}))*"`
 var regex_STRING_SINGLE = `'([^'\\]|\\(?:[abfnrtv\\"']|\r?\n|\z\s*|x[0-9a-fA-F]{2}|[0-9]{1,3}|u\{[0-9a-fA-F]+\}))*'`
-var regex_STRING_LONG = `\[(=*)\[.*?\]\1\]`
+var regex_STRING_LONG = `\[(=*)\[[\s\S]*?\]\1\]`
 
 var regex_FLOAT_HEX = `0[xX][0-9a-fA-F]+(\.[0-9a-fA-F]+)|([pP]?[+-][0-9a-fA-F]+)`
 var regex_FLOAT = `[0-9]+(\.[0-9]+)|([eE]?[+-][0-9]+)`
 var regex_INTEGER_HEX = `0[xX][0-9a-fA-F]+`
 var regex_INTEGER = `[0-9]+`
 
-var regex_COMMENT = `(--[^\r\n]*)|(--\[(=*)\[.*?\]\1\])`
+var regex_COMMENT_LONG = `--\[(=*)\[[\s\S]*?\]\1\]`
+var regex_COMMENT = `--[^\r\n]*`
 
 var lexerConfig = p.LexerOptions[TokenKind]{
 	Kinds: []p.LexerKind[TokenKind]{
@@ -156,28 +149,23 @@ var lexerConfig = p.LexerOptions[TokenKind]{
 			Skip:  true,
 		},
 		{
-			Regex: regex_COMMENT,
-			Kind:  DISCARD,
+			Regex: regex_COMMENT_LONG,
+			Kind:  COMMENT_LONG,
 			Skip:  true,
 		},
 		{
-			Regex: regexFromWords(arr_RESERVED),
+			Regex: regex_COMMENT,
+			Kind:  COMMENT,
+			Skip:  true,
+		},
+		{
+			Regex: p.RegexFromWords(arr_RESERVED),
 			Kind:  RESERVED,
 			Skip:  false,
 		},
 		{
 			Regex: regex_NAME,
 			Kind:  NAME,
-			Skip:  false,
-		},
-		{
-			Regex: regexFromSymbols(arr_OPERATOR),
-			Kind:  OPERATOR,
-			Skip:  false,
-		},
-		{
-			Regex: regexFromSymbols(arr_SYMBOL),
-			Kind:  SYMBOL,
 			Skip:  false,
 		},
 		{
@@ -215,10 +203,21 @@ var lexerConfig = p.LexerOptions[TokenKind]{
 			Kind:  INTEGER,
 			Skip:  false,
 		},
+		{
+			Regex: p.RegexFromSymbols(arr_OPERATOR),
+			Kind:  OPERATOR,
+			Skip:  false,
+		},
+		{
+			Regex: p.RegexFromSymbols(arr_SYMBOL),
+			Kind:  SYMBOL,
+			Skip:  false,
+		},
 	},
 }
 
-func LuaLexer(chunk string) ([]p.Token[TokenKind], error) {
+func LuaLexer(chunk string, doNotSkip bool) ([]p.Token[TokenKind], error) {
+	lexerConfig.DoNotSkip = doNotSkip
 	res, err := p.Lexer(chunk, &lexerConfig)
 	return res, err
 }

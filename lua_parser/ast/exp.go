@@ -109,80 +109,32 @@ func (n *ExpTableConstructor) GetSpan() p.Span {
 	return n.Span
 }
 
-type ExpIndex struct {
-	Span   p.Span
-	Prefix IExp
-	Name   string
-}
-
-func (*ExpIndex) node() {}
-func (*ExpIndex) exp()  {}
-func (*ExpIndex) varr() {}
-func (n *ExpIndex) GetSpan() p.Span {
-	return n.Span
-}
-
-type ExpIndexExp struct {
-	Span   p.Span
-	Prefix IExp
-	Index  IExp
-}
-
-func (*ExpIndexExp) node() {}
-func (*ExpIndexExp) exp()  {}
-func (*ExpIndexExp) varr() {}
-func (n *ExpIndexExp) GetSpan() p.Span {
-	return n.Span
-}
-
 type ExpMethodCall struct {
-	Span   p.Span
-	Prefix IExp
-	Name   string
-	Args   []IExp
+	Span       p.Span
+	IsOperator bool
+	Prefix     IExp
+	Name       string
+	Args       []IExp
 }
 
 func (*ExpMethodCall) node() {}
 func (*ExpMethodCall) stat() {}
 func (*ExpMethodCall) exp()  {}
+func (*ExpMethodCall) varr() {}
 func (n *ExpMethodCall) GetSpan() p.Span {
 	return n.Span
 }
 
 type ExpFunctionCall struct {
-	Span   p.Span
-	Prefix IExp
-	Args   []IExp
+	Span       p.Span
+	IsOperator bool
+	Prefix     IExp
+	Args       []IExp
 }
 
 func (*ExpFunctionCall) node() {}
 func (*ExpFunctionCall) stat() {}
 func (*ExpFunctionCall) exp()  {}
 func (n *ExpFunctionCall) GetSpan() p.Span {
-	return n.Span
-}
-
-type ExpBinop struct {
-	Span     p.Span
-	Left     IExp
-	Right    IExp
-	Operator string
-}
-
-func (*ExpBinop) node() {}
-func (*ExpBinop) exp()  {}
-func (n *ExpBinop) GetSpan() p.Span {
-	return n.Span
-}
-
-type ExpUnop struct {
-	Span     p.Span
-	Right    IExp
-	Operator string
-}
-
-func (*ExpUnop) node() {}
-func (*ExpUnop) exp()  {}
-func (n *ExpUnop) GetSpan() p.Span {
 	return n.Span
 }

@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/dlclark/regexp2"
@@ -25,7 +26,8 @@ type LexerKind[T ITokenKind] struct {
 }
 
 type LexerOptions[T ITokenKind] struct {
-	Kinds []LexerKind[T]
+	Kinds     []LexerKind[T]
+	DoNotSkip bool
 }
 
 func Lexer[T ITokenKind](chunk string, config *LexerOptions[T]) ([]Token[T], error) {
@@ -72,16 +74,16 @@ func Lexer[T ITokenKind](chunk string, config *LexerOptions[T]) ([]Token[T], err
 		matchLen := len([]rune(longestMatch))
 		matchLin := strings.Count(longestMatch, "\n")
 
-		if !kind.Skip {
+		if config.DoNotSkip || !kind.Skip {
 			tokens = append(tokens, Token[T]{
 				Body: longestMatch,
 				Kind: kind.Kind,
 				Span: Span{
-					lstart: line,
-					lstop:  line + matchLin,
+					LineStart: line,
+					LineEnd:   line + matchLin,
 
-					ostart: offset,
-					ostop:  offset + matchLen,
+					OffstStart: offset,
+					OffstEnd:   offset + matchLen,
 				},
 			})
 		}
@@ -91,4 +93,16 @@ func Lexer[T ITokenKind](chunk string, config *LexerOptions[T]) ([]Token[T], err
 	}
 
 	return tokens, nil
+}
+
+func RegexFromWords(items []string) string {
+	sort.Slice(items, func(a, b int) bool { return len(items[a]) > len(items[b]) })
+	return `\b(` + strings.Join(items, `|`) + `)\b`
+}
+func RegexFromSymbols(items []string) string {
+	sort.Slice(items, func(a, b int) bool { return len(items[a]) > len(items[b]) })
+	for i, v := range items {
+		items[i] = regexp2.Escape(v)
+	}
+	return `(` + strings.Join(items, `)|(`) + `)`
 }

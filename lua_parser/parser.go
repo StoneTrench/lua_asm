@@ -14,6 +14,38 @@ import (
 type LuaParserState = parser.ParserState[TokenKind]
 type Token = parser.Token[TokenKind]
 
+func CreateString(n string, s parser.Span) *ExpString {
+	return &ExpString{
+		Span:  s,
+		Kind:  STRING_LITERAL.String(),
+		Value: n,
+	}
+}
+
+var BinopToMetamethod = map[string]string{
+	"+":  "__add",
+	"-":  "__sub",
+	"*":  "__mul",
+	"/":  "__div",
+	"%":  "__mod",
+	"^":  "__pow",
+	"//": "__idiv",
+
+	"&":  "__band",
+	"|":  "__bor",
+	"~":  "__bxor",
+	"<<": "__shl",
+	">>": "__shr",
+
+	"==": "__eq",
+	"<":  "__lt",
+	"<=": "__le",
+	">":  "__gt",
+	">=": "__ge",
+
+	"..": "__concat",
+}
+
 func LuaBuildAST(tokens []Token) (*NodeBlock, error) {
 	p := LuaParserState{
 		Index:  0,
@@ -823,10 +855,12 @@ func ast_exp_postfix(p *LuaParserState) (IExp, error) {
 				return nil, err
 			}
 
-			curr = &ExpIndexExp{
-				Span:   span.Envelop(p.GetSpan()),
-				Prefix: curr,
-				Index:  index,
+			curr = &ExpMethodCall{
+				Span:       span.Envelop(p.GetSpan()),
+				IsOperator: true,
+				Prefix:     curr,
+				Name:       "__index",
+				Args:       []IExp{index},
 			}
 		} else if p.ConsumeBool(SYMBOL, ".") {
 			index, err := p.ConsumeKind(NAME)
@@ -834,10 +868,12 @@ func ast_exp_postfix(p *LuaParserState) (IExp, error) {
 				return nil, err
 			}
 
-			curr = &ExpIndex{
-				Span:   span.Envelop(p.GetSpan()),
-				Prefix: curr,
-				Name:   index.Body,
+			curr = &ExpMethodCall{
+				Span:       span.Envelop(p.GetSpan()),
+				IsOperator: true,
+				Prefix:     curr,
+				Name:       "__index",
+				Args:       []IExp{CreateString(index.Body, index.Span)},
 			}
 		} else if p.ConsumeBool(SYMBOL, ":") {
 			name, err := p.ConsumeKind(NAME)
@@ -850,10 +886,11 @@ func ast_exp_postfix(p *LuaParserState) (IExp, error) {
 			}
 
 			curr = &ExpMethodCall{
-				Span:   span.Envelop(p.GetSpan()),
-				Prefix: curr,
-				Name:   name.Body,
-				Args:   args,
+				Span:       span.Envelop(p.GetSpan()),
+				IsOperator: false,
+				Prefix:     curr,
+				Name:       name.Body,
+				Args:       args,
 			}
 		} else if p.CheckBool(SYMBOL, "(", 0) {
 			args, err := ast_args(p)
@@ -862,9 +899,10 @@ func ast_exp_postfix(p *LuaParserState) (IExp, error) {
 			}
 
 			curr = &ExpFunctionCall{
-				Span:   span.Envelop(p.GetSpan()),
-				Prefix: curr,
-				Args:   args,
+				Span:       span.Envelop(p.GetSpan()),
+				IsOperator: false,
+				Prefix:     curr,
+				Args:       args,
 			}
 		} else {
 			break
@@ -882,22 +920,26 @@ func ast_exp_prefix(p *LuaParserState) (IExp, error) {
 			return nil, err
 		}
 
-		return &ExpUnop{
-			Span:     span.Envelop(p.GetSpan()),
-			Right:    exp,
-			Operator: "-",
+		return &ExpMethodCall{
+			Span:       span.Envelop(p.GetSpan()),
+			IsOperator: true,
+			Prefix:     exp,
+			Name:       "__unm",
+			Args:       []IExp{},
 		}, nil
 	}
-	if p.ConsumeBool(RESERVED, "not") {
+	if p.ConsumeBool(RESERVED, "not") || p.ConsumeBool(RESERVED, "~") {
 		exp, err := ast_exp_postfix(p)
 		if err != nil {
 			return nil, err
 		}
 
-		return &ExpUnop{
-			Span:     span.Envelop(p.GetSpan()),
-			Right:    exp,
-			Operator: "~",
+		return &ExpMethodCall{
+			Span:       span.Envelop(p.GetSpan()),
+			IsOperator: true,
+			Prefix:     exp,
+			Name:       "__bnot",
+			Args:       []IExp{},
 		}, nil
 	}
 	if p.ConsumeBool(OPERATOR, "#") {
@@ -906,22 +948,12 @@ func ast_exp_prefix(p *LuaParserState) (IExp, error) {
 			return nil, err
 		}
 
-		return &ExpUnop{
-			Span:     span.Envelop(p.GetSpan()),
-			Right:    exp,
-			Operator: "#",
-		}, nil
-	}
-	if p.ConsumeBool(OPERATOR, "~") {
-		exp, err := ast_exp_postfix(p)
-		if err != nil {
-			return nil, err
-		}
-
-		return &ExpUnop{
-			Span:     span.Envelop(p.GetSpan()),
-			Right:    exp,
-			Operator: "~",
+		return &ExpMethodCall{
+			Span:       span.Envelop(p.GetSpan()),
+			IsOperator: true,
+			Prefix:     exp,
+			Name:       "__len",
+			Args:       []IExp{},
 		}, nil
 	}
 
@@ -966,11 +998,17 @@ func ast_exp_binop(p *LuaParserState, precedence int) (IExp, error) {
 			return nil, err
 		}
 
-		left = &ExpBinop{
-			Span:     span.Envelop(p.GetSpan()),
-			Left:     left,
-			Right:    right,
-			Operator: opToken.Body,
+		method, exists := BinopToMetamethod[opToken.Body]
+		if !exists {
+			return nil, p.GetError("no such operand exists")
+		}
+
+		left = &ExpMethodCall{
+			Span:       span.Envelop(p.GetSpan()),
+			Prefix:     left,
+			IsOperator: true,
+			Name:       method,
+			Args:       []IExp{right},
 		}
 	}
 

@@ -1,0 +1,278 @@
+local LAsmblr_t    = require "LAsmblr_t"
+local LVMConfig_t  = require "LVMConfig_t"
+local TRNSPLR      = require "ASM2Lua"
+local LVMFactory_t = require "LVMFactory_t"
+local LuaFactory_t = require "LuaFactory_t"
+
+local function WriteAll(path, str)
+	local file = assert(io.open(path, "w"))
+	assert(file:write(str))
+	assert(file:close())
+end
+
+--#region cnf
+
+local cnf = LVMConfig_t.new()
+
+---@param state LVMState_t
+---@param fac_err_check LuaFactory_t?
+---@param fac LuaFactory_t
+---@param mem_loc string|integer
+local function set_memory(state, fac_err_check, fac, mem_loc)
+	if tonumber(mem_loc) ~= nil then
+		local num = tonumber(mem_loc)
+		assert(num >= 0 and num < state._config.size_memory,
+			"Memory location was outside the bounds of the available memory")
+	else
+		if fac_err_check ~= nil then
+			fac_err_check:write_fmt("if %s < 0 or %s >= %d then error(\"Invalid memory access!\") end", mem_loc, mem_loc,
+				state._config.size_memory)
+		end
+	end
+	fac:write_fmt("%s[(%s)+1]=", TRNSPLR.CONST.CONST_MEMORY_NAME, mem_loc)
+end
+---@param state LVMState_t
+---@param fac_err_check LuaFactory_t?
+---@param fac LuaFactory_t
+---@param mem_loc string|integer
+local function get_memory(state, fac_err_check, fac, mem_loc, no_check)
+	if tonumber(mem_loc) ~= nil then
+		local num = tonumber(mem_loc)
+		assert(num >= 0 and num < state._config.size_memory,
+			"Memory location was outside the bounds of the available memory")
+	else
+		if fac_err_check ~= nil then
+			fac_err_check:write_fmt("if %s < 0 or %s >= %d then error(\"Invalid memory access!\") end", mem_loc, mem_loc,
+				state._config.size_memory)
+		end
+	end
+	fac:write_fmt("%s[(%s)+1]", TRNSPLR.CONST.CONST_MEMORY_NAME, mem_loc)
+end
+---@param state LVMState_t
+---@param fac LuaFactory_t
+---@param reg_op_code integer
+local function set_registry(state, fac, reg_op_code)
+	local flags = assert(state._config:get_reg_flags(reg_op_code))
+	assert(not flags[TRNSPLR.CONST.FLAG_RPC], "Cannot assign to the program counter register!")
+	fac:write_fmt("%s=", state._config:get_reg_name(reg_op_code))
+end
+---@param state LVMState_t
+---@param fac LuaFactory_t
+---@param reg_op_code integer
+local function get_registry(state, fac, reg_op_code)
+	local flags = assert(state._config:get_reg_flags(reg_op_code))
+	if flags[TRNSPLR.CONST.FLAG_RPC] then
+		fac:write_fmt("%d", state._pos)
+	else
+		fac:write_fmt("%s", state._config:get_reg_name(reg_op_code))
+	end
+end
+---@param state LVMState_t
+---@param fac LuaFactory_t
+---@param dst integer
+---@param src integer
+---@param operator string
+local function binop_registry(state, fac, dst, src, operator)
+	set_registry(state, fac, dst)
+	get_registry(state, fac, dst)
+	fac:write(operator)
+	get_registry(state, fac, src)
+end
+
+---@param state LVMState_t
+---@param fac LuaFactory_t
+---@param offst integer
+local function jump_immediate(state, fac, offst)
+	local rpc = state._config:get_reg_name_by_flag(TRNSPLR.CONST.FLAG_RPC)
+	fac:write_fmt("%s = %d break", rpc, state:get_jump_pos(offst))
+end
+
+
+local function fn_jmp_label(yield_label, state)
+	yield_label(state:get_jump_pos(2))
+	-- yield_label(state.PCL + 1)
+end
+local function fn_jmp_cond(sym)
+	---@type fun(state: LVMState_t, fac: LuaFactory_t, op_code: integer, ...: integer)
+	return function(state, fac, _, left, right)
+		local lft = state._config:get_reg_name(left)
+		local rft = state._config:get_reg_name(right)
+		fac:write_fmt("if %s%s%s then\n", lft, sym, rft)
+		jump_immediate(state, fac, 1)
+		fac:write("\n")
+		fac:write("end\n")
+	end
+end
+
+cnf:register_instruction("mov", "dst", "u8", "src", "u8")
+cnf:set_instr_fn_emit(nil, function(state, fac, _, dst, src)
+	set_registry(state, fac, dst)
+	get_registry(state, fac, src)
+	fac:write("\n")
+end)
+cnf:register_instruction("set", "dst", "u8", "value", "u8")
+cnf:set_instr_fn_emit(nil, function(state, fac, _, dst, src)
+	set_registry(state, fac, dst)
+	fac:write(tostring(src))
+	fac:write("\n")
+end)
+cnf:register_instruction("add", "dst", "u8", "src", "u8")
+cnf:set_instr_fn_emit(nil, function(state, fac, _, dst, src)
+	binop_registry(state, fac, dst, src, "+")
+	fac:write("\n")
+end)
+cnf:register_instruction("sub", "dst", "u8", "src", "u8")
+cnf:set_instr_fn_emit(nil, function(state, fac, _, dst, src)
+	binop_registry(state, fac, dst, src, "-")
+	fac:write("\n")
+end)
+
+cnf:register_instruction("push", "src", "u8")
+cnf:set_instr_fn_emit(nil, function(state, fac, _, src)
+	local rsp = state._config:get_reg_name_by_flag(TRNSPLR.CONST.FLAG_RSP)
+	set_memory(state, nil, fac, rsp)
+	get_registry(state, fac, src)
+	fac:write("\n")
+	fac:write(rsp .. "=" .. rsp .. "-1")
+	fac:write("\n")
+end)
+cnf:register_instruction("pop", "dst", "u8")
+cnf:set_instr_fn_emit(nil, function(state, fac, _, dst)
+	local rsp = state._config:get_reg_name_by_flag(TRNSPLR.CONST.FLAG_RSP)
+	set_registry(state, fac, dst)
+	get_memory(state, nil, fac, rsp)
+	fac:write("\n")
+	fac:write(rsp .. "=" .. rsp .. "+1")
+	fac:write("\n")
+end)
+
+cnf:register_instruction("jlt", "left", "u8", "right", "u8", "ofst", "i64")
+cnf:set_instr_fn_emit(nil, fn_jmp_cond("<"))
+cnf:set_instr_fn_label(nil, fn_jmp_label)
+cnf:register_instruction("jgt", "left", "u8", "right", "u8", "ofst", "i64")
+cnf:set_instr_fn_emit(nil, fn_jmp_cond(">"))
+cnf:set_instr_fn_label(nil, fn_jmp_label)
+cnf:register_instruction("jlte", "left", "u8", "right", "u8", "ofst", "i64")
+cnf:set_instr_fn_emit(nil, fn_jmp_cond("<="))
+cnf:set_instr_fn_label(nil, fn_jmp_label)
+cnf:register_instruction("jgte", "left", "u8", "right", "u8", "ofst", "i64")
+cnf:set_instr_fn_emit(nil, fn_jmp_cond(">="))
+cnf:set_instr_fn_label(nil, fn_jmp_label)
+cnf:register_instruction("jcmp", "left", "u8", "right", "u8", "ofst", "i64")
+cnf:set_instr_fn_emit(nil, fn_jmp_cond("=="))
+cnf:set_instr_fn_label(nil, fn_jmp_label)
+
+cnf:register_instruction("jmp", "ofst", "i64")
+cnf:set_instr_fn_emit(nil, function(state, fac, _, ofst)
+	jump_immediate(state, fac, math.floor(assert(tonumber(ofst))))
+	fac:write("\n")
+end)
+cnf:set_instr_fn_label(nil, function(yield_label, state, _, line)
+	yield_label(state.PCL + line)
+end)
+
+cnf:register_instruction("call", "ofst", "i64")
+cnf:set_instr_fn_emit(nil, function(state, fac, _, ofst)
+	local rpc = state._config:get_reg_opcode_by_flag(TRNSPLR.CONST.FLAG_RPC)
+	local rsp = state._config:get_reg_name_by_flag(TRNSPLR.CONST.FLAG_RSP)
+	local rbp = state._config:get_reg_opcode_by_flag(TRNSPLR.CONST.FLAG_RBP)
+	set_memory(state, nil, fac, rsp)
+	get_registry(state, fac, rbp)
+	set_memory(state, nil, fac, rsp .. "+1")
+	get_registry(state, fac, rpc)
+	set_registry(state, fac, rsp)
+	jump_immediate(state, fac, ofst)
+	fac:write("\n")
+end)
+cnf:set_instr_fn_label(nil, function(yield_label, state, _, line)
+	yield_label(line); yield_label(state:get_jump_pos(1))
+end)
+cnf:register_instruction("ret")
+cnf:set_instr_fn_emit(nil, function(state, fac, _, lbl)
+	local rpc = state._config:get_reg_name_by_flag(TRNSPLR.CONST.FLAG_RPC)
+	local rsp = state._config:get_reg_name_by_flag(TRNSPLR.CONST.FLAG_RSP)
+	local rbp = state._config:get_reg_name_by_flag(TRNSPLR.CONST.FLAG_RBP)
+	fac:write_fmt("%s = %d\n", rpc, lbl)
+	fac:write("break\n")
+end)
+
+cnf:register_instruction("halt")
+cnf:set_instr_fn_emit(nil, function(state, fac)
+	fac:write_fmt("%s = true\n", TRNSPLR.CONST.CONST_HALT_NAME)
+	fac:write("break\n")
+end)
+cnf:register_instruction("nop")
+
+cnf:register_registry("rip", TRNSPLR.CONST.FLAG_RPC)
+cnf:register_registry("rsp", TRNSPLR.CONST.FLAG_RSP)
+cnf:register_registry("rbp", TRNSPLR.CONST.FLAG_RBP)
+
+cnf:register_registry("rax")
+cnf:register_registry("rbx")
+cnf:register_registry("rcx")
+cnf:register_registry("rdx")
+
+cnf:register_registry("r7")
+cnf:register_registry("r8")
+cnf:register_registry("r9")
+cnf:register_registry("r10")
+cnf:register_registry("r11")
+cnf:register_registry("r12")
+cnf:register_registry("r13")
+cnf:register_registry("r14")
+cnf:register_registry("r15")
+
+--#endregion
+
+---@param ints integer[]
+---@param config LVMConfig_t
+local function EncodeAssembly(ints, config)
+	local res = {}
+	local pos = 1
+	while true do
+		local op_code = ints[pos]
+		if op_code == nil then
+			break
+		end
+		local instr = config:get_instr(op_code)
+		local bytes, next_pos = instr.fn_encode(ints, pos)
+		pos = next_pos
+		print(#bytes)
+		res[#res + 1] = bytes
+	end
+	return table.concat(res, "")
+end
+
+print(cnf)
+
+local vmfac = LVMFactory_t:new(cnf)
+local bytecode = EncodeAssembly({
+	1, 3, 10,
+	12, 255,
+	14,
+
+	1, 4, 1,
+	6, 3, 4, 255,
+	11, 255,
+
+	0, 15, 3,
+	13,
+
+	4, 3,
+	3, 3, 4,
+	12, 255,
+
+	5, 3,
+	4, 15,
+
+	1, 4, 2,
+	3, 3, 4,
+	12, 255,
+
+	5, 3,
+	2, 15, 3,
+	13,
+}, cnf)
+
+WriteAll("bin.bi",bytecode)
+print(vmfac:produce(bytecode))
