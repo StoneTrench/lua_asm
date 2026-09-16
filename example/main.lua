@@ -137,14 +137,14 @@ end)
 
 print(cnf)
 
-local byte_code, err = LAsmblr_t.assemble(_read_all_panic("org.asm"), cnf)
+local byte_code, err = LAsmblr_t.assemble(_read_all_panic("example/org.asm"), cnf)
 if err then
 	err:throw()
 end
 assert(byte_code, "no bytecode")
-_write_all_panic("bi.bin", byte_code)
+_write_all_panic("example/bi.bin", byte_code)
 
-local byte_code = _read_all_panic("bi.bin")
+local byte_code = _read_all_panic("example/bi.bin")
 local lua_fac = LVMFactory_t.new(cnf)
 
 local chunk, err = lua_fac:produce(byte_code)
@@ -152,4 +152,4 @@ if err then
 	err:throw()
 end
 
-_write_all_panic("out.lua", chunk)
+_write_all_panic("example/out.lua", chunk)

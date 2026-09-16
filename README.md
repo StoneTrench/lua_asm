@@ -1,69 +1,42 @@
 # Instructions
 
-Here's the [source](./lua/vm.lua), and here's an [example](./lua/example.lua). The rest is a semi-related parser written in go.
+| OpCode | Mnemonic | Usage                  | Description                                   |
+|--------|----------|------------------------|-----------------------------------------------|
+| 0      | `mov`    | `mov dst src`          | Copy value from `src` to `dst`                |
+| 1      | `set`    | `set reg val`          | Set `reg` to immediate value `val`            |
+| 2      | `add`    | `add dst src`          | Add `src` to `dst` (`dst = dst + src`)        |
+| 3      | `sub`    | `sub dst src`          | Subtract `src` from `dst` (`dst = dst - src`) |
+| 4      | `jlt`    | `jlt left right pos`   | Jump to `pos` if `left` < `right`             |
+| 5      | `jgt`    | `jgt left right pos`   | Jump to `pos` if `left` > `right`             |
+| 6      | `jlte`   | `jlte left right pos`  | Jump to `pos` if `left` <= `right`            |
+| 7      | `jgte`   | `jgte left right pos`  | Jump to `pos` if `left` >= `right`            |
+| 8      | `jequ`   | `jequ left right pos`  | Jump to `pos` if `left` == `right`            |
+| 9      | `jneq`   | `jneq left right pos`  | Jump to `pos` if `left` != `right`            |
+| 10     | `push`   | `push src`             | Push `src` onto the stack                     |
+| 11     | `pop`    | `pop dst`              | Pop top of stack into `dst`                   |
+| 12     | `call`   | `call func`            | Call function at address/name `func`          |
+| 13     | `ret`    | `ret`                  | Return from current function                  |
+| 14     | `halt`   | `halt`                 | Stop execution                                |
 
-## Registers
-| Opcode | Arguments   | Description     |
-|:-------|:------------|:----------------|
-| `SET`  | `reg` `val` | set reg to val  |
-| `MOV`  | `to` `from` | copy from to to |
+# Registries
 
-## Stack
-| Opcode | Arguments   | Description                    |
-|:-------|:------------|:-------------------------------|
-| `PUSH` | `reg`       | push reg onto stack            |
-| `POP`  | `reg`       | pop top of stack into reg      |
-| `SSET` | `off` `val` | set stack[rbp + off] to val    |
-| `SMOV` | `off` `reg` | set stack[rbp + off] to reg    |
-| `SLOD` | `reg` `off` | load stack[rbp + off] into reg |
+| Code | Symbol | Description                    |
+|------|--------|--------------------------------|
+| 0    | `rip`  | Instruction pointer            |
+| 1    | `rsp`  | Stack pointer                  |
+| 2    | `rbp`  | Base / frame pointer           |
+| 3    | `rax`  | Accumulator / return value     |
+| 4    | `rbx`  | Base register (callee-saved)   |
+| 5    | `rcx`  | Counter / 4th argument         |
+| 6    | `rdx`  | Data / 3rd argument            |
+| 7    | `r7`   | General-purpose scratch        |
+| 8    | `r8`   | General-purpose / 5th argument |
+| 9    | `r9`   | General-purpose / 6th argument |
+| 10   | `r10`  | General-purpose scratch        |
+| 11   | `r11`  | General-purpose scratch        |
+| 12   | `r12`  | General-purpose (callee-saved) |
+| 13   | `r13`  | General-purpose (callee-saved) |
+| 14   | `r14`  | General-purpose (callee-saved) |
+| 15   | `r15`  | General-purpose (callee-saved) |
 
-## Control Flow
-| Opcode     | Arguments    | Description                |
-|:-----------|:-------------|:---------------------------|
-| `JUMP`     | `off`        | jump relative by off       |
-| `JUMP_IF`  | `cond` `off` | jump relative if cond is 1 |
-| `JUMP_NIF` | `cond` `off` | jump relative if cond is 0 |
-| `GOTO`     | `pos`        | jump to pos                |
-| `GOTO_IF`  | `cond` `pos` | jump to pos if cond is 1   |
-| `GOTO_NIF` | `cond` `pos` | jump to pos if cond is 0   |
-
-
-## Functions
-| Opcode | Arguments | Description          |
-|:-------|:----------|:---------------------|
-| `CALL` | `pos`     | call function at pos |
-| `HALT` |           | stop everything      |
-| `RET`  |           | return from function |
-
-## Math
-| Opcode | Arguments | Description       |
-|:-------|:----------|:------------------|
-| `ADD`  | `a` `b`   | add b to a        |
-| `SUB`  | `a` `b`   | subtract b from a |
-| `MUL`  | `a` `b`   | multiply a by b   |
-| `DIV`  | `a` `b`   | divide a by b     |
-
-## Logic
-| Opcode | Arguments | Description                 |
-|:-------|:----------|:----------------------------|
-| `EQU`  | `a` `b`   | set a to 1 if a == b else 0 |
-| `NEQ`  | `a` `b`   | set a to 1 if a != b else 0 |
-| `LES`  | `a` `b`   | set a to 1 if a < b else 0  |
-| `GRT`  | `a` `b`   | set a to 1 if a > b else 0  |
-| `LTE`  | `a` `b`   | set a to 1 if a <= b else 0 |
-| `GTE`  | `a` `b`   | set a to 1 if a >= b else 0 |
-
-## Binary
-| Opcode | Arguments | Description    |
-|:-------|:----------|:---------------|
-| `NOT`  | `reg`     | reg = not(reg) |
-| `AND`  | `a` `b`   | a = a & b      |
-| `OR`   | `a` `b`   | a = a \| b     |
-| `XOR`  | `a` `b`   | a = a ^ b      |
-
-
-## Special
-| Opcode  | Arguments     | Description                                        |
-|:--------|:--------------|:---------------------------------------------------|
-| `LUA`   | `idx` `count` | pop count items, run Lua function idx, push result |
-| `YIELD` | `reg`         | pass reg value to Lua                              |
+> **Note:** Register preservation is **not** handled automatically by the backend. The `callee-saved` label is strictly an ABI convention — any function that uses `rbx` or `r12`–`r15` must manually emit its own `push`/`pop` save and restore sequence, and any caller that needs a value to survive a `call` must save it manually.
