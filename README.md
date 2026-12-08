@@ -39,4 +39,4 @@
 | 14   | `r14`  | General-purpose (callee-saved) |
 | 15   | `r15`  | General-purpose (callee-saved) |
 
-> **Note:** Register preservation is **not** handled automatically by the backend. The `callee-saved` label is strictly an ABI convention — any function that uses `rbx` or `r12`–`r15` must manually emit its own `push`/`pop` save and restore sequence, and any caller that needs a value to survive a `call` must save it manually.
+> **Note:** Register preservation is **not** handled automatically by the backend. The `callee-saved` label is strictly an ABI convention, any function that uses `rbx` or `r12`–`r15` must manually emit its own `push`/`pop` save and restore sequence, and any caller that needs a value to survive a `call` must save it manually.
